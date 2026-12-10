@@ -417,9 +417,11 @@ records the live server.
 
 Both make pictures with the same image tool BrightBean's own composer agent uses, and
 **each picture made is charged to the workspace**. Tell the user before you generate a
-set, and always pass an `idempotencyKey`: a retry under the same key returns the first
-answer and never pays twice. A retry sent while the first call is still making pictures
-waits (409 `idempotency_in_flight`): wait, then retry with the same key.
+set, and always pass an `idempotencyKey`. A retry under the same key returns the first
+answer and never pays twice. That holds for a refusal too: a set refused as too large,
+or a Template fill the design refused, stays that key's answer. Send the changed request
+under a new key. A retry sent while the first call is still making pictures waits
+(409 `idempotency_in_flight`): wait, then retry with the same key.
 
 ### Picture settings, shared by both tools
 
@@ -490,20 +492,28 @@ The answer, as JSON:
 
 - One failed picture doesn't fail the set. To finish it, call again with **only** the
   failed entries, under a new `idempotencyKey`, keeping each entry's `slot`.
+- **A `slot` reference reaches only entries of the same call.** When you call again with
+  part of a set (the failed entries, or one half of a split set), rewrite each reference
+  to a picture that was already made as `{mediaAssetId, role}`, using the `mediaAssetId`
+  that call returned for that slot. Keep `{slot, role}` only for a picture that is in the
+  new call too.
 - `madeAt` appears when a picture was asked above the ceiling and made at it.
 - A failure's `error` may suggest a crop: when the model refused a close-up made from
   another picture, use that picture's `mediaAssetId` with a `crop` of the part you need.
 - **A set too large for the 4 minutes** answers `{images: [], refused, maxImages, note}`.
   Nothing was made or charged. Make at most `maxImages` pictures per call, or ask for
-  lower `quality` or `resolution`, and make the rest in another call.
+  lower `quality` or `resolution`, and make the rest in another call. Each call takes its
+  own new key. Make a picture before the ones that reference it, and name it by
+  `mediaAssetId` in the later call.
 - A channel in `accountId` that this connection may not use is refused before anything is
   made: `This credential may not use the channel <id>.`
 
 ### `create_post_from_template`
 
-Drafts a post from a **built-in** Template: one from `list_templates` whose `referenceKey`
-is `null`. A template with a `referenceKey` is drafted through
-`create_post_from_reference` instead, and this tool refuses it.
+Drafts a post from a **built-in** Template: one from `list_templates` with
+`source: "built_in"` **and** `referenceKey: null`. Any other template is refused: draft
+one with a `referenceKey` through `create_post_from_reference`. A workspace's own saved
+template without one can't be drafted through the API.
 
 | Argument | Type | Req? | Notes |
 |---|---|---|---|

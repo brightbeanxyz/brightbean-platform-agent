@@ -166,12 +166,14 @@ The channel's `optionsSchema` has the exact JSON Schema.
     `{images: [{slot, mediaAssetId, …}], failures?}`. Put the ids in `social_create_draft`.
     A picture can reference an earlier `slot` of the call (made after it) or a workspace
     picture, as `subject` (same person, product or place) or `style`. Retry only the
-    failed entries, under a new key.
-  - `create_post_from_template` fills a built-in Template from `list_templates` (one whose
-    `referenceKey` is `null`) slot by slot and saves a draft: 201
+    failed entries, under a new key. A `slot` reference reaches only its own call, so in a
+    retry or a split set, name pictures already made by their returned `mediaAssetId`.
+  - `create_post_from_template` fills a built-in Template from `list_templates`
+    (`source: "built_in"` and `referenceKey: null`) slot by slot and saves a draft: 201
     `{post, routed: "draft", designs, skipped?, problems?, notes?, generated?}`. A refused
-    fill is a 422 with every `problems` entry and the `slots`, and saves nothing. A 503 is
-    safe to retry with the same key.
+    fill is a 422 with every `problems` entry and the `slots`, and saves nothing. That 422
+    stays the key's answer, so send the fix under a new key. A 503 is safe to retry with
+    the same key. Leave `optional: true` slots out unless the draft needs them.
   - `quality` (`standard`|`high`) and `resolution` (`standard`|`large`|`max`): leave them
     at standard unless the user asks or the picture needs it. `pictureCeiling` caps the
     call (default `high` · `large`); a picture asked above it is made at it, and the answer
@@ -274,7 +276,7 @@ The channel's `optionsSchema` has the exact JSON Schema.
 | "What's scheduled this week?" | `social_list_posts {status:"scheduled,queued"}` |
 | "How did it do?" | `social_get_analytics {postId}` |
 | "Make pictures for this carousel" (once live) | tell the user pictures are charged → `social_generate_images {images, idempotencyKey}` → `social_create_draft {mediaAssetIds}` → confirm → deliver |
-| "Use this template" (once live) | `list_templates` → pick a built-in (no `referenceKey`) → `create_post_from_template` → show the draft → confirm → deliver |
+| "Use this template" (once live) | `list_templates` → pick one with `source: "built_in"` and no `referenceKey` → `create_post_from_template` → show the draft → confirm → deliver |
 | "Post this video to TikTok" | upload → `social_get_tiktok_creator_info` → create with `options.tiktok.privacyLevel` → confirm → deliver |
 
 ## Reference

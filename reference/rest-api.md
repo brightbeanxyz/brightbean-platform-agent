@@ -525,6 +525,7 @@ Body: `{ "parts": [ { "partNumber": 1, "etag": "\"…\"" } ], "durationSec"?, "w
 | `POST /posts/` | Yes, for the draft creation. A refused `delivery` retried with the same key reuses the same draft. |
 | `duplicate`, `submit`, `schedule`, `publish`, `cancel`, `POST /media/uploads` | Yes |
 | `POST /templates/{id}/posts` (not live yet) | Yes. A refused fill (422) stays this key's answer, so send the fixed body under a new key. A 503 releases the key: retry with the same one. |
+| `social_generate_images` (MCP, not live yet) | Yes. A set refused as too large (`refused`) stays this key's answer. Send the smaller set under a new key. |
 | `PATCH /posts/{id}` | No. A body `idempotencyKey` is a 422. |
 | `DELETE`, `withdraw`, `/parts`, `/complete` | No. The header is ignored, and `/parts` and `/complete` refuse a body `idempotencyKey` (strict bodies). `/complete` is safe to repeat anyway. |
 
@@ -536,6 +537,9 @@ Body: `{ "parts": [ { "partNumber": 1, "etag": "\"…\"" } ], "durationSec"?, "w
 - **Same key while the first request is still running:** 409 `idempotency_in_flight`. Wait
   a moment and retry.
 - **First attempt failed with an error:** the key is released, so a retry runs again.
+  The exceptions are the picture routes (not live yet). A Template fill refused with a
+  422, and a `social_generate_images` set refused as too large, are kept as the key's
+  answer. Send the changed request under a new key.
 
 Use a fresh key per intent, e.g. `"<session>-create-<uuid4>"`. Reuse it only for retries of
 that same request.
@@ -625,14 +629,16 @@ call it. Over MCP it is `create_post_from_template`.
 Needs `create_posts` **and** `upload_media`. It drafts a post from a **built-in** Template,
 filled slot by slot, and saves it as a draft. It never publishes or schedules.
 
-- `{id}`: a Template's `id` from `GET /api/v1/templates` whose `referenceKey` is `null`.
-  A template with a `referenceKey` is drafted from its Reference
-  (`POST /api/v1/references/{id}/posts`); this route refuses it with a 422.
+- `{id}`: a Template's `id` from `GET /api/v1/templates` with `source: "built_in"`
+  **and** `referenceKey: null`. Any other template is refused with a 422. Draft one with a
+  `referenceKey` from its Reference (`POST /api/v1/references/{id}/posts`). A workspace's
+  own saved template without one can't be drafted through the API.
 - Each channel gets the Template drawn for its network, and posts its own designed
   slides (they land in `perAccount[id].mediaAssetIds`).
 - **Each generated picture is charged to the workspace.** Pass an `Idempotency-Key` (or
-  `idempotencyKey`): a retry with the same key returns the first answer and never pays
-  twice.
+  `idempotencyKey`). A retry with the same key returns the first answer and never pays
+  twice. That includes a refused fill's 422, so send the fixed body under a new key.
+  A 503 is not kept: retrying it with the same key runs the request again.
 - One call has 4 minutes to make its pictures.
 
 Body (strict):
@@ -646,14 +652,16 @@ Body (strict):
 | `pictureCeiling` | `{quality, resolution}` | no | Caps every picture of the call. Default `high` · `large`. A picture asked above it is made at it, and `notes` says so. |
 | `idempotencyKey` | string 1–128 | no | Or the `Idempotency-Key` header. **Always send one.** |
 
-A **Fill** names its slot in `slotId` and fills it with one of these:
+Fill every slot except those marked `optional: true`. Leave an optional picture slot out
+unless the draft needs it: the design stands without it, and a `generate` for it is
+charged. A **Fill** names its slot in `slotId` and fills it with one of these:
 
 | Fill | For | Notes |
 |---|---|---|
 | `text` (string ≤4000) | a text slot | Within the slot's `maxChars` and `maxLines` (and `maxWidthPx`) |
 | `media: {mediaAssetId, crop?}` | a picture slot | A workspace picture. `crop: {x, y, w, h}` (each a share 0–1 of its width or height, from the top-left) uses only that box, as a new picture, with nothing generated. |
 | `generate` (string 1–600) | a picture slot | What the picture shows. Only when no workspace picture fits. Takes the optional `quality` (`standard` \| `high`), `resolution` (`standard` \| `large` \| `max`) and `references` below. |
-| `music: {trackId}` | a music slot | A song's id |
+| `music: {trackId}` | a music slot | A song's id. Music slots aren't in `GET /templates`: they show only in a 422's `slots` (`takes: "music"`), and the public API lists no songs. Fill one only with a `trackId` the user gives you; otherwise leave it out. |
 
 `references` (at most 4, with `generate` only) are the pictures it is made from:
 `{mediaAssetId, role}` for a workspace picture, or `{slotId, role}` for another frame of
