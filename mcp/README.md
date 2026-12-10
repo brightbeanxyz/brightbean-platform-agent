@@ -18,7 +18,9 @@ Streamable HTTP server. There are two ways to sign in:
 Once connected, the client sees up to 36 tools: 20 named `social_*`, 2 for References
 (`list_references`, `create_post_from_reference`), 1 for Studio templates (`list_templates`),
 and, in workspaces with Chat, 13 for the
-inbox, contacts and automations. Tools for permissions the connection lacks are hidden. Load [`../SKILL.md`](../SKILL.md) into the agent's context as
+inbox, contacts and automations. The next platform release, not deployed yet, adds 2 more:
+`social_generate_images` (make pictures) and `create_post_from_template` (draft from a
+built-in Template). Tools for permissions the connection lacks are hidden. Load [`../SKILL.md`](../SKILL.md) into the agent's context as
 well. The tool descriptions alone don't cover the rules about times, idempotency, Review
 and confirmations.
 

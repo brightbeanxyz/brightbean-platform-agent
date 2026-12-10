@@ -8,7 +8,12 @@ first, then use the asset id it returns.
 | **Small file, one call** | up to 20 MB | MCP only: `social_upload_media` with the file as base64 |
 | **Any file, in parts** | images/gifs ≤ 64 MiB, videos ≤ 3 GiB | REST `/api/v1/media/uploads…` or the three MCP large-upload tools |
 
-Both need the `upload_media` permission. The parts route accepts PNG, JPEG, WebP, GIF,
+Once the next platform release is live, an agent can also **generate** pictures instead of
+uploading them: `social_generate_images` (MCP only, charged per picture) returns
+`mediaAssetId`s the same way. See
+[mcp-tools.md](mcp-tools.md#pictures-and-templates-not-live-yet).
+
+Both upload routes need the `upload_media` permission. The parts route accepts PNG, JPEG, WebP, GIF,
 MP4, MOV and WebM. The server checks the file's actual bytes, and a file that isn't what
 `mediaType` says is refused at the end.
 

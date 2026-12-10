@@ -72,6 +72,7 @@ Content-Type: application/json           # on requests with a body
 | POST | `/api/v1/references/{id}/posts` | `reference_create_post` | `create_posts` | `create_post_from_reference` |
 | GET | `/api/v1/references/{id}/posts/{jobId}` | `reference_draft_status` | `read` | `none` |
 | GET | `/api/v1/templates` | `template_list` | `read` | `list_templates` |
+| POST | `/api/v1/templates/{id}/posts` | `template_create_post` | `create_posts` + `upload_media` | `create_post_from_template` (**not live yet**, see [below](#drafting-from-a-template-not-live-yet)) |
 
 Only one file upload has no REST route: `social_upload_media` (a small base64 file in one
 call) exists on MCP only.
@@ -523,6 +524,7 @@ Body: `{ "parts": [ { "partNumber": 1, "etag": "\"…\"" } ], "durationSec"?, "w
 |---|---|
 | `POST /posts/` | Yes, for the draft creation. A refused `delivery` retried with the same key reuses the same draft. |
 | `duplicate`, `submit`, `schedule`, `publish`, `cancel`, `POST /media/uploads` | Yes |
+| `POST /templates/{id}/posts` (not live yet) | Yes. A refused fill (422) stays this key's answer, so send the fixed body under a new key. A 503 releases the key: retry with the same one. |
 | `PATCH /posts/{id}` | No. A body `idempotencyKey` is a 422. |
 | `DELETE`, `withdraw`, `/parts`, `/complete` | No. The header is ignored, and `/parts` and `/complete` refuse a body `idempotencyKey` (strict bodies). `/complete` is safe to repeat anyway. |
 
@@ -612,6 +614,93 @@ Each template has `id`, `name`, `source` (`saved`, `recreated` or `built_in`), `
 
 It lists no media and none of the words a template holds now. Use it to see what a
 Reference's template takes (words, pictures, footage) before drafting from it.
+
+### Drafting from a Template (not live yet)
+
+⚠️ **`POST /api/v1/templates/{id}/posts` comes with the next BrightBean platform release,
+which is not deployed yet.** Until it is, the route is missing from `/api/v1/openapi.json`
+and from [`../docs/openapi.json`](../docs/openapi.json). Check the live spec before you
+call it. Over MCP it is `create_post_from_template`.
+
+Needs `create_posts` **and** `upload_media`. It drafts a post from a **built-in** Template,
+filled slot by slot, and saves it as a draft. It never publishes or schedules.
+
+- `{id}`: a Template's `id` from `GET /api/v1/templates` whose `referenceKey` is `null`.
+  A template with a `referenceKey` is drafted from its Reference
+  (`POST /api/v1/references/{id}/posts`); this route refuses it with a 422.
+- Each channel gets the Template drawn for its network, and posts its own designed
+  slides (they land in `perAccount[id].mediaAssetIds`).
+- **Each generated picture is charged to the workspace.** Pass an `Idempotency-Key` (or
+  `idempotencyKey`): a retry with the same key returns the first answer and never pays
+  twice.
+- One call has 4 minutes to make its pictures.
+
+Body (strict):
+
+| Field | Type | Req? | Notes |
+|---|---|---|---|
+| `accounts` | uuid[] 1–10 | yes | Every one must be a channel of this key |
+| `fills` | Fill[] 1–100 | yes | One per slot of the Template, as `GET /templates` lists them |
+| `caption` | string ≤5000 | yes | The post text |
+| `title` | string ≤300 | no | |
+| `pictureCeiling` | `{quality, resolution}` | no | Caps every picture of the call. Default `high` · `large`. A picture asked above it is made at it, and `notes` says so. |
+| `idempotencyKey` | string 1–128 | no | Or the `Idempotency-Key` header. **Always send one.** |
+
+A **Fill** names its slot in `slotId` and fills it with one of these:
+
+| Fill | For | Notes |
+|---|---|---|
+| `text` (string ≤4000) | a text slot | Within the slot's `maxChars` and `maxLines` (and `maxWidthPx`) |
+| `media: {mediaAssetId, crop?}` | a picture slot | A workspace picture. `crop: {x, y, w, h}` (each a share 0–1 of its width or height, from the top-left) uses only that box, as a new picture, with nothing generated. |
+| `generate` (string 1–600) | a picture slot | What the picture shows. Only when no workspace picture fits. Takes the optional `quality` (`standard` \| `high`), `resolution` (`standard` \| `large` \| `max`) and `references` below. |
+| `music: {trackId}` | a music slot | A song's id |
+
+`references` (at most 4, with `generate` only) are the pictures it is made from:
+`{mediaAssetId, role}` for a workspace picture, or `{slotId, role}` for another frame of
+this Template, which is made first. `role: "subject"` makes the same person or product;
+`role: "style"` takes only the look. Leave `quality` and `resolution` at standard unless
+the user asks for more or the picture needs it: each step costs more.
+
+```bash
+curl -sS -X POST "https://api-platform.brightbean.xyz/api/v1/templates/$TEMPLATE_ID/posts" \
+  -H "Authorization: Bearer $BRIGHTBEAN_API_KEY" -H "User-Agent: my-agent/1.0" \
+  -H "Content-Type: application/json" -H "Idempotency-Key: launch-template-2026-10-06" \
+  -d '{"accounts":["6f1c…"],"caption":"Our new mug is here.",
+       "fills":[{"slotId":"headline","text":"Meet the mug"},
+                {"slotId":"hero","generate":"a white ceramic mug on an oak table, morning light"},
+                {"slotId":"detail","generate":"close-up of the mug handle",
+                 "references":[{"slotId":"hero","role":"subject"}]}]}'
+```
+
+**201** → the [WritePost](#writepost) fields plus the design:
+
+```jsonc
+{
+  "post": { "id": "…", "status": "draft", … },   // a Post
+  "routed": "draft",                             // always draft
+  "designs": [                                   // each channel's designed slides, in order
+    { "accountId": "…", "platform": "instagram", "mediaAssetIds": ["…", "…"],
+      "findings": ["…"], "note": "…" }           // findings and note only when there are any
+  ],
+  "skipped":   [{ "accountId": "…", "reason": "…" }],  // channels the Template isn't drawn for
+  "problems":  ["…"],                                  // what the design found; the draft was still saved
+  "notes":     ["…"],                                  // e.g. a picture made at the ceiling
+  "generated": [{ "slotId": "hero", "mediaAssetId": "…" }]  // pictures made for `generate` fills
+}
+```
+
+`skipped`, `problems`, `notes` and `generated` appear only when they have entries. To redo
+a draft without paying for the same pictures again, fill those slots with
+`media: {mediaAssetId}` from `generated`.
+
+Refusals:
+
+| Status | When | What to do |
+|---|---|---|
+| 422 `invalid_request` | The design refused a fill. The body adds `problems` (every problem, not just the first) and `slots`: what each slot takes (`takes`, `maxChars`, `hint`, …). A slot with `madeFrom` is usually made from that slot's picture: `generate` it with `references: [{slotId: <madeFrom>, role: "subject"}]`, or `crop` it out of that picture. | Nothing was saved. Fix every problem, then send again with a **new** key. |
+| 422 `invalid_request` | The Template has a `referenceKey`, or isn't a built-in | Use `POST /api/v1/references/{id}/posts` with its `referenceKey` |
+| 403 `forbidden` | A channel this key may not use, or Studio templates are off for the workspace | Use only channels from `/accounts/`; the user turns on Studio templates |
+| 503 `unavailable` | A temporary failure, no fault of the fills | Retry with the **same** key |
 
 ## Chat operations
 

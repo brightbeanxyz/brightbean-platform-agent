@@ -53,7 +53,7 @@ time that matters.
 | 429 | `rate_limited` | `Too many requests. Try again in 60 seconds.` (+ `tier`, `retry_after`) | Wait `Retry-After` |
 | 429 | `platform_quota` | (+ `retry_after`, `available_at`) | Daily cap full when publishing now: schedule for `available_at` instead |
 | 500 | `internal` | `Something went wrong on our side. Try again.` | Retry once with the same Idempotency-Key |
-| 503 | `unavailable` | (upload storage failure) | Repeat the same call |
+| 503 | `unavailable` | (upload storage failure; or, once live, a temporary failure drafting from a Template) | Repeat the same call, with the same Idempotency-Key |
 
 ## Retrying safely
 

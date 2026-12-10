@@ -38,7 +38,7 @@ The reveal screen also shows two ready-made commands: a `curl` to `/api/v1/me/` 
 |---|---|---|---|
 | `read` | Read channels and posts | Every read except analytics: `me`, accounts, boards, TikTok creator info, YouTube categories, posts | Always on |
 | `create_posts` | Create drafts and send for approval | Create, edit, duplicate and delete drafts; submit; withdraw | On |
-| `upload_media` | Upload media | All media upload calls | On |
+| `upload_media` | Upload media | All media upload calls; generating pictures (`social_generate_images`) and drafting from a Template, both once the next platform release is live | On |
 | `view_analytics` | Read analytics | Account and post analytics | On |
 | `publish_directly` | Publish and schedule without approval | `schedule`, `publish`, `cancel`; deleting a scheduled or queued post; deliveries skip Review (unless the workspace requires approval for everyone) | **Off** |
 | `read_inbox` | Read inbox | Chat: list and read inbox items, comments, messages and threads | Off |

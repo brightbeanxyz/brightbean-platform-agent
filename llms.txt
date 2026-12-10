@@ -4,6 +4,8 @@
 
 Start with SKILL.md: it is enough for normal use. Every time needs an offset, every write takes an idempotency key, and nothing should be published or scheduled without the user's confirmation.
 
+Not live yet: the next platform release adds `social_generate_images` (MCP: generate pictures, charged per picture) and `create_post_from_template` / `POST /api/v1/templates/{id}/posts` (draft from a built-in Template). Use them only once `tools/list` or the live OpenAPI spec shows them.
+
 ## Start here
 
 - [SKILL.md](https://raw.githubusercontent.com/brightbeanxyz/brightbean-platform-agent/main/SKILL.md): connect, first call, every tool and endpoint, the rules
