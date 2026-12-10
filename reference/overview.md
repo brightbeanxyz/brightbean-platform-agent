@@ -48,8 +48,8 @@ Workspace                         one brand / client; owns everything below
 |---|---|---|
 | Address | `/api/v1/...` | `POST /api/v1/mcp` (Streamable HTTP, JSON answers) |
 | Auth | API key only | API key **or** OAuth (claude.ai, Claude Desktop, Claude Code) |
-| Operations | 21 | 20 tools (`social_*`) |
-| Only here | `GET /me/` (who am I) | `social_upload_media` (small base64 upload), `social_get_analytics` (one tool for post + channel analytics) |
+| Operations | Every route in [`../docs/openapi.json`](../docs/openapi.json) | Every tool in [`../docs/mcp-tools.json`](../docs/mcp-tools.json): the `social_*` tools, References, Templates and, with Chat, the inbox tools |
+| Only here | `GET /me/` (who am I) | `social_upload_media` (small base64 upload), `social_get_analytics` (one tool for post + channel analytics), and, once the next platform release is live, `social_generate_images` (make pictures) |
 
 Both run the same handlers, with the same permissions, rate limits, idempotency and
 activity log. Nothing one accepts can be refused by the other for a different reason.

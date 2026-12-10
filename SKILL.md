@@ -24,7 +24,7 @@ permissions allow.
 Use it when the user wants to:
 - write a post and put it out now, at a time, or in a queue, on one or more channels;
 - see, change, reschedule, unschedule, duplicate or delete posts in BrightBean;
-- upload an image or video for a post;
+- upload an image or video for a post, or (once it is live) generate pictures for one;
 - read how a post or a channel performed.
 
 Don't use it:
@@ -101,13 +101,14 @@ From the answer, keep:
 
 ## 3. The operations
 
-### MCP tools (20) and their REST twins
+### MCP tools and their REST twins
 
 | Tool | Permission | REST | Key arguments |
 |---|---|---|---|
 | `list_references` | read | `GET /references` | `platform?`, `search?`, `kind?` (`all`/`workspace`/`built_in`) |
 | `create_post_from_reference` | create_posts | `POST /references/{id}/posts` | literal `referenceKey`, `topicId?`, `channel?`, `accountId?`, `note?`, slot maps, `idempotencyKey?` |
 | `list_templates` | read | `GET /templates` | `network?`, `q?`, `limit?`. Studio templates and their slots |
+| `create_post_from_template` ⚠️ not live yet | create_posts + upload_media | `POST /templates/{id}/posts` | `templateId` (built-in, no `referenceKey`), `accounts`[1–10], `fills`[{slotId, text \| media \| generate}], `caption`, `title?`, `pictureCeiling?`, `idempotencyKey?` |
 | `social_list_accounts` | read | `GET /accounts/` | none |
 | `social_list_boards` | read | `GET /accounts/{id}/boards` | `accountId` (Pinterest) |
 | `social_get_tiktok_creator_info` | read | `GET /accounts/{id}/tiktok-creator-info` | `accountId`. Call it before **every** TikTok post |
@@ -123,6 +124,7 @@ From the answer, keep:
 | `social_schedule_post` | publish_directly | `POST /posts/{id}/schedule` | `postId`, `mode` (`at`\|`queue`\|`prioritise`), `at?`, `queueIds?`, `timezone?`, `idempotencyKey?` |
 | `social_publish_now` | publish_directly | `POST /posts/{id}/publish` | `postId`, `idempotencyKey?` |
 | `social_cancel_post` | publish_directly | `POST /posts/{id}/cancel` | `postId`, `idempotencyKey?` |
+| `social_generate_images` ⚠️ not live yet | upload_media | MCP only | `images`[1–14] {`prompt`, `slot?`, `quality?`, `resolution?`, `references?`, `mediaAssetId?` + `crop?`, …}, `pictureCeiling?`, `idempotencyKey?` |
 | `social_upload_media` | upload_media | MCP only | `mediaType` (`image`\|`video`\|`gif`\|`document`), `bytesBase64` (≤20 MB), `altText?` |
 | `social_request_media_upload` | upload_media | `POST /media/uploads` | `mediaType` (`image`\|`video`\|`gif`), `sizeBytes`, `altText?` |
 | `social_sign_upload_parts` | upload_media | `POST /media/uploads/{id}/parts` | `uploadId` (= the **mediaAssetId**), `fromPart`, `count` ≤16 |
@@ -155,6 +157,34 @@ The channel's `optionsSchema` has the exact JSON Schema.
 ### What comes back
 
 - **Reference drafting** requires the complete References release. Discover `list_references` first; pass its literal `ws:`/`bi:` key to `create_post_from_reference`. REST URL-encodes the key once. It returns `jobId`, dispatch `state`, explicit `refusal` and `statusUrl`, not a finished post. Poll that REST path with the same credential to get `postId`; paid footage must be confirmed in BrightBean. The server chooses allowed fitting accounts automatically and freezes an immutable assignment. Neither call publishes, and new Reference analysis is not exposed through public V1.
+- **Pictures and Templates (not live yet).** `social_generate_images` and
+  `create_post_from_template` come with the next platform release, which is not deployed
+  yet. Use them only when `tools/list` shows them (REST: when the live OpenAPI spec has
+  `POST /templates/{id}/posts`). **Each picture they make is charged to the workspace**:
+  tell the user before making a set, and always pass an `idempotencyKey`.
+  - `social_generate_images` makes 1–14 pictures in one call and answers
+    `{images: [{slot, mediaAssetId, …}], failures?}`. Put the ids in `social_create_draft`.
+    A picture can reference an earlier `slot` of the call (made after it) or a workspace
+    picture, as `subject` (same person, product or place) or `style`. Retry only the
+    failed entries, under a new key. A `slot` reference reaches only its own call, so in a
+    retry or a split set, name pictures already made by their returned `mediaAssetId`.
+  - `create_post_from_template` fills a built-in Template from `list_templates`
+    (`source: "built_in"` and `referenceKey: null`) slot by slot and saves a draft: 201
+    `{post, routed: "draft", designs, skipped?, problems?, notes?, generated?}`. Each
+    channel's slides are in `designs[].mediaAssetIds`; `post.mediaAssetIds` is empty. A refused
+    fill is a 422 with every `problems` entry and the `slots`, and saves nothing. That 422
+    stays the key's answer, so send the fix under a new key. A 503 is safe to retry with
+    the same key. Leave `optional: true` slots out unless the draft needs them.
+  - `quality` (`standard`|`high`) and `resolution` (`standard`|`large`|`max`): leave them
+    at standard unless the user asks or the picture needs it. `pictureCeiling` caps the
+    call (default `high` · `large`); a picture asked above it is made at it, and the answer
+    says so. A call has 4 minutes: a set that can't fit is refused before anything is made
+    or charged. `social_generate_images` answers `refused` and `maxImages`.
+    `create_post_from_template` answers a 422 saying there isn't enough time: use workspace
+    pictures for some frames, or standard settings. Send the changed request under a new key.
+  - A close-up the image model refuses can be a `crop: {x, y, w, h}` (shares 0–1) of the
+    picture it was made from, with its `mediaAssetId`.
+  - Details: [reference/mcp-tools.md](reference/mcp-tools.md#pictures-and-templates-not-live-yet).
 - **Other publishing writes** answer `{post, routed}`. `routed` is one of:
   - `draft`: saved;
   - `enacted`: scheduled, queued or publishing;
@@ -217,7 +247,8 @@ The channel's `optionsSchema` has the exact JSON Schema.
    - A post waiting for approval: `withdraw` → edit → `submit`.
    - A key can only edit posts its creator wrote.
 8. **404 `Not found.` also means "not visible to this credential".** Don't probe other ids.
-9. **Media goes in by id.** Upload first and pass `mediaAssetIds`; URLs can't be attached.
+9. **Media goes in by id.** Upload (or generate) first and pass `mediaAssetIds`; URLs
+   can't be attached.
    - Up to 20 MB: `social_upload_media` (MCP, base64).
    - Larger: the presigned upload ([reference/media-uploads.md](reference/media-uploads.md)).
      PUT the parts without an `Authorization` header, keep each part's ETag, then complete.
@@ -247,6 +278,8 @@ The channel's `optionsSchema` has the exact JSON Schema.
 | "Don't post it" | `social_cancel_post` keeps it as a draft. To remove it entirely, `social_delete_draft` (deleting a scheduled or queued post directly needs `publish_directly`; otherwise cancel first, then delete). |
 | "What's scheduled this week?" | `social_list_posts {status:"scheduled,queued"}` |
 | "How did it do?" | `social_get_analytics {postId}` |
+| "Make pictures for this carousel" (once live) | tell the user pictures are charged → `social_generate_images {images, idempotencyKey}` → `social_create_draft {mediaAssetIds}` → confirm → deliver |
+| "Use this template" (once live) | `list_templates` → pick one with `source: "built_in"` and no `referenceKey` → `create_post_from_template` → show the draft → confirm → deliver |
 | "Post this video to TikTok" | upload → `social_get_tiktok_creator_info` → create with `options.tiktok.privacyLevel` → confirm → deliver |
 
 ## Reference

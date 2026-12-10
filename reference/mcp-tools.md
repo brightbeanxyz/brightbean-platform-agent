@@ -398,3 +398,141 @@ Neither tool publishes; paid footage still requires the BrightBean confirmation 
 `list_templates` (`read`) returns the same `{data}` as `GET /api/v1/templates`: the
 workspace's Studio templates and the built-ins, each with the slots a draft fills (see
 [rest-api.md](rest-api.md#templates)). It is refused while Studio templates are off.
+Once the next platform release is live, `create_post_from_template` drafts from a built-in
+one: see [Pictures and Templates](#pictures-and-templates-not-live-yet).
+
+## Pictures and Templates (not live yet)
+
+⚠️ **These two tools come with the next BrightBean platform release, which is not deployed
+yet.** Until it is, `tools/list` doesn't show them and a call answers
+`There's no tool called <name> here.` Check `tools/list` before you use either one, and
+fall back to `social_upload_media` and `social_create_draft` when they are missing.
+Neither is in [`../docs/mcp-tools.json`](../docs/mcp-tools.json) yet, because that file
+records the live server.
+
+| Tool | Title | Permission | Kind | REST equivalent |
+|---|---|---|---|---|
+| `social_generate_images` | Generate pictures | `upload_media` | write | none (MCP only) |
+| `create_post_from_template` | Draft from a Template | `create_posts` + `upload_media` | write | `POST /api/v1/templates/{id}/posts` |
+
+Both make pictures with the same image tool BrightBean's own composer agent uses, and
+**each picture made is charged to the workspace**. Tell the user before you generate a
+set, and always pass an `idempotencyKey`. A retry under the same key returns the first
+answer and never pays twice. That holds for a refusal too: a set refused as too large,
+or a Template fill the design refused, stays that key's answer. Send the changed request
+under a new key. A retry sent while the first call is still making pictures waits for it.
+If the first call still hasn't finished, the retry fails with an `isError` result (REST:
+409 `idempotency_in_flight`) reading
+`a request with idempotency key "<key>" is still running; retry once it finishes`. Wait,
+then retry with the **same** key. A new key would pay for the pictures again.
+
+### Picture settings, shared by both tools
+
+- `quality`: `standard` or `high`. `resolution`: `standard`, `large` or `max`. Leave both
+  at standard unless the user asks for more or the picture needs it (a close-up, fine
+  texture, small text): each step costs more.
+- `pictureCeiling: {quality, resolution}` caps the whole call. Without it the ceiling is
+  `high` quality and `large` resolution. A picture asked above the ceiling is made at the
+  ceiling, and the answer says so.
+- `references` (at most 4): pictures this one is made from. `role: "subject"` keeps the
+  same person, product or place; describe only what changes. `role: "style"` takes only
+  the look. A reference names a workspace picture by `mediaAssetId`, or another picture of
+  the same call (by `slot` here, by `slotId` in a Template). A picture made from another
+  one of the call is made after it. If that one fails, the picture that depends on it is
+  not made either, and the answer says to call again with both.
+- `crop: {x, y, w, h}` with a `mediaAssetId`: use only that box of the picture, as a new
+  picture, with nothing generated. Each value is a share from 0 to 1 of the picture's
+  width or height, measured from the top-left. When the image model refuses a close-up
+  that was made from another picture, use a crop of that picture instead.
+- **One call has 4 minutes.** A set that can't be made in that time is refused before
+  anything is made or charged. `social_generate_images` answers `refused` and `maxImages`.
+  `create_post_from_template` answers a refusal (REST 422) saying there is not enough time
+  left: fill some frames with workspace pictures (`media`), or ask for standard quality and
+  resolution. Either refusal stays that key's answer, so send the changed request under a
+  new key.
+
+### `social_generate_images`
+
+Makes 1–14 pictures in one call. Each is stored as a workspace media asset, ready for
+`mediaAssetIds` in `social_create_draft` (or `perAccount[id].mediaAssetIds`).
+
+| Argument | Type | Req? | Notes |
+|---|---|---|---|
+| `images` | object[] 1–14 | yes | One entry per picture, below |
+| `pictureCeiling` | `{quality, resolution}` | no | Default `high` · `large` |
+| `idempotencyKey` | string 1–128 | no | **Always send one** |
+
+Each entry of `images`:
+
+| Field | Type | Notes |
+|---|---|---|
+| `prompt` | string 1–4000 | Required. What the picture shows: subject and scene. The style sets light, lens and colour. |
+| `altText` | string ≤1000 | |
+| `literalText` | string ≤500 | Words that must appear on the picture exactly as given |
+| `stylePreset` | string ≤64 | A named look |
+| `styleAsked` | boolean | `true` when the user's own words named the look: `stylePreset` then wins over the channel's style |
+| `accountId` | uuid | The channel it is for: sets its shape and style. Must be a channel of this connection. |
+| `slot` | int ≥0 | The slide it is for. Other entries name it in `references`. |
+| `quality` | `standard` \| `high` | Standard unless it needs more |
+| `resolution` | `standard` \| `large` \| `max` | Standard unless it needs more |
+| `references` | `[{slot \| mediaAssetId, role}]` ≤4 | `role`: `subject` or `style` |
+| `mediaAssetId` | uuid | Use this workspace picture instead of generating one. With `crop`, only part of it. |
+| `crop` | `{x, y, w, h}`, each 0–1 | Only with `mediaAssetId` |
+| `referenceImageIds`, `referenceEntityIds` | uuid[] ≤8 | Brand reference-image ids and brand subject ids from the app. They are **not** `mediaAssetId`s, and the public API doesn't list them: leave both out unless the user gives you one. To build on a workspace picture, use `references: [{mediaAssetId, role}]`. |
+
+The answer, as JSON:
+
+```jsonc
+{
+  "images": [
+    { "index": 0, "slot": 0, "mediaAssetId": "…", "processingStatus": "…",
+      "url": "https://…" },        // a signed link to look at the picture, when there is one
+    { "index": 1, "slot": 1, "mediaAssetId": "…", "processingStatus": "…",
+      "madeAt": "made at high quality and large resolution, the most this post allows; …",
+      "note": "…" }                // only when you must do something differently
+  ],
+  "failures": [                     // only when some pictures failed
+    { "index": 2, "slot": 2, "error": "<why, and what to do>" }
+  ]
+}
+```
+
+- One failed picture doesn't fail the set. To finish it, call again with **only** the
+  failed entries, under a new `idempotencyKey`, keeping each entry's `slot`.
+- **A `slot` reference reaches only entries of the same call.** When you call again with
+  part of a set (the failed entries, or one half of a split set), rewrite each reference
+  to a picture that was already made as `{mediaAssetId, role}`, using the `mediaAssetId`
+  that call returned for that slot. Keep `{slot, role}` only for a picture that is in the
+  new call too.
+- `madeAt` appears when a picture was asked above the ceiling and made at it.
+- A failure's `error` may suggest a crop: when the model refused a close-up made from
+  another picture, use that picture's `mediaAssetId` with a `crop` of the part you need.
+- **A set too large for the 4 minutes** answers `{images: [], refused, maxImages, note}`.
+  Nothing was made or charged. Make at most `maxImages` pictures per call, or ask for
+  lower `quality` or `resolution`, and make the rest in another call. Each call takes its
+  own new key. Make a picture before the ones that reference it, and name it by
+  `mediaAssetId` in the later call.
+- A channel in `accountId` that this connection may not use is refused before anything is
+  made: `This credential may not use the channel <id>.`
+
+### `create_post_from_template`
+
+Drafts a post from a **built-in** Template: one from `list_templates` with
+`source: "built_in"` **and** `referenceKey: null`. Any other template is refused: draft
+one with a `referenceKey` through `create_post_from_reference`. A workspace's own saved
+template without one can't be drafted through the API.
+
+| Argument | Type | Req? | Notes |
+|---|---|---|---|
+| `templateId` | uuid | yes | From `list_templates` |
+| `accounts` | uuid[] 1–10 | yes | Channels of this connection |
+| `fills` | object[] 1–100 | yes | One per slot, as `list_templates` lists the slots |
+| `caption` | string ≤5000 | yes | The post text |
+| `title` | string ≤300 | no | |
+| `pictureCeiling` | `{quality, resolution}` | no | Default `high` · `large` |
+| `idempotencyKey` | string 1–128 | no | **Always send one** |
+
+It answers like `POST /api/v1/templates/{id}/posts`: the fills, the answer and every
+refusal are in [rest-api.md](rest-api.md#drafting-from-a-template-not-live-yet). It saves
+a draft only, and never publishes or schedules. Send the draft on with
+`social_submit_post` or `social_schedule_post` once the user has said yes.

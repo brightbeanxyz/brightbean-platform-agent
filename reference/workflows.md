@@ -154,13 +154,51 @@ same content. Check `droppedChannels`, then edit and deliver it like any draft.
    - store the new `serverTime`.
 3. A post that suddenly answers 404 was deleted.
 
+## 14. Make pictures for a post (not live yet)
+
+`social_generate_images` comes with the next platform release. Use it only when
+`tools/list` shows it. Each picture is charged to the workspace.
+
+1. Tell the user how many pictures you will make, and that they are charged.
+2. MCP `social_generate_images {images: [...], idempotencyKey}`. Give each entry a `slot`.
+   For the same person or product on later slides, add
+   `references: [{slot: 0, role: "subject"}]` and describe only what changes. Leave
+   `quality` and `resolution` at standard unless the user asks for more.
+3. If the answer is `refused`, nothing was made: split the set into calls of at most
+   `maxImages`, or lower the settings. Each call takes a new key. Make a picture in an
+   earlier call than the pictures made from it.
+4. For each entry in `failures`, call again with only those entries, under a new key. A
+   refused close-up can be a `crop` of the picture it was made from.
+5. In any call that holds only part of the set (steps 3 and 4), a `slot` reference reaches
+   only entries of that call. Rewrite each reference to a picture already made as
+   `{mediaAssetId: <its returned id>, role}`.
+6. Draft with the returned ids: `social_create_draft {accounts, caption, mediaAssetIds}`.
+   Then confirm and deliver as in recipe 2.
+
+## 15. Draft from a Template (not live yet)
+
+`create_post_from_template` (REST `POST /api/v1/templates/{id}/posts`) comes with the next
+platform release. Use it only when `tools/list` (or the live OpenAPI spec) shows it.
+
+1. `list_templates {network}`. Pick one with `source: "built_in"` and `referenceKey: null`.
+   One with a `referenceKey` is drafted with `create_post_from_reference`. A workspace's
+   own saved template without one can't be drafted through the API.
+2. Write one fill per slot, except slots marked `optional: true`: leave those out unless
+   the draft needs them. A text slot takes `text` within `maxChars` and `maxLines`. A
+   picture slot takes `media: {mediaAssetId}` from the workspace, or `generate` (charged:
+   tell the user). Fill a music slot only with a `trackId` the user gives you.
+3. `create_post_from_template {templateId, accounts, fills, caption, idempotencyKey}`.
+4. On a 422, read every `problems` entry and the `slots`, fix all of them, and send again
+   under a new key (the 422 stays the old key's answer). Nothing was saved.
+5. Show the user the draft (`designs`, `skipped`), then confirm and deliver as in recipe 2.
+
 ## When the user lacks a permission
 
 | Missing | What you can still do |
 |---|---|
 | `publish_directly` | Create drafts and `submit` them. They go to Review. Tell the user someone must approve them. |
 | `create_posts` | Read only. Suggest the copy in chat; the user posts it. |
-| `upload_media` | Text-only posts, or duplicate a post that already has the media. You can't upload new files. |
+| `upload_media` | Text-only posts, or duplicate a post that already has the media. You can't upload new files, generate pictures or draft from a Template. |
 | `view_analytics` | No numbers. Ask the user to add the permission to the key. |
 
 Never ask the user to paste a key into chat. Ask them to set it as an environment variable,
