@@ -559,6 +559,9 @@ Trust this file:
    It takes no `Idempotency-Key`.
 6. A create whose `delivery` is refused leaves a draft whose id the error doesn't carry
    (see above).
+7. Not live yet: the 422 from `POST /templates/{id}/posts` adds `problems` (string[]) and
+   `slots` to `error` and `detail`. The spec's error schema allows neither field. Read them
+   anyway: they say what to fix in the fills.
 
 ## References: complete-release API
 
@@ -634,7 +637,10 @@ filled slot by slot, and saves it as a draft. It never publishes or schedules.
   `referenceKey` from its Reference (`POST /api/v1/references/{id}/posts`). A workspace's
   own saved template without one can't be drafted through the API.
 - Each channel gets the Template drawn for its network, and posts its own designed
-  slides (they land in `perAccount[id].mediaAssetIds`).
+  slides. **They appear only in `designs[].mediaAssetIds`.** The post's own
+  `mediaAssetIds` is `[]`, and the Post shows no per-channel media, so read the pictures
+  from `designs`. The draft already holds its slides: leave `mediaAssetIds` out of any
+  later `PATCH`.
 - **Each generated picture is charged to the workspace.** Pass an `Idempotency-Key` (or
   `idempotencyKey`). A retry with the same key returns the first answer and never pays
   twice. That includes a refused fill's 422, so send the fixed body under a new key.
@@ -706,7 +712,9 @@ Refusals:
 | Status | When | What to do |
 |---|---|---|
 | 422 `invalid_request` | The design refused a fill. The body adds `problems` (every problem, not just the first) and `slots`: what each slot takes (`takes`, `maxChars`, `hint`, …). A slot with `madeFrom` is usually made from that slot's picture: `generate` it with `references: [{slotId: <madeFrom>, role: "subject"}]`, or `crop` it out of that picture. | Nothing was saved. Fix every problem, then send again with a **new** key. |
-| 422 `invalid_request` | The Template has a `referenceKey`, or isn't a built-in | Use `POST /api/v1/references/{id}/posts` with its `referenceKey` |
+| 422 `invalid_request` | The Template has a `referenceKey` | Draft from its Reference: `POST /api/v1/references/{id}/posts` with that `referenceKey` |
+| 422 `invalid_request` | The Template isn't a built-in and has no `referenceKey` (a workspace's own saved template) | It can't be drafted through the API. Pick a built-in, or let the user draft it in BrightBean. |
+| 422 `invalid_request` | There isn't enough time in the call to make every `generate` picture | Nothing was made or charged. Fill some frames with `media`, or ask for standard `quality` and `resolution`, then send again under a new key. |
 | 403 `forbidden` | A channel this key may not use, or Studio templates are off for the workspace | Use only channels from `/accounts/`; the user turns on Studio templates |
 | 503 `unavailable` | A temporary failure, no fault of the fills | Retry with the **same** key |
 

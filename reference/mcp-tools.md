@@ -420,8 +420,11 @@ Both make pictures with the same image tool BrightBean's own composer agent uses
 set, and always pass an `idempotencyKey`. A retry under the same key returns the first
 answer and never pays twice. That holds for a refusal too: a set refused as too large,
 or a Template fill the design refused, stays that key's answer. Send the changed request
-under a new key. A retry sent while the first call is still making pictures waits
-(409 `idempotency_in_flight`): wait, then retry with the same key.
+under a new key. A retry sent while the first call is still making pictures waits for it.
+If the first call still hasn't finished, the retry fails with an `isError` result (REST:
+409 `idempotency_in_flight`) reading
+`a request with idempotency key "<key>" is still running; retry once it finishes`. Wait,
+then retry with the **same** key. A new key would pay for the pictures again.
 
 ### Picture settings, shared by both tools
 
@@ -442,7 +445,11 @@ under a new key. A retry sent while the first call is still making pictures wait
   width or height, measured from the top-left. When the image model refuses a close-up
   that was made from another picture, use a crop of that picture instead.
 - **One call has 4 minutes.** A set that can't be made in that time is refused before
-  anything is made or charged.
+  anything is made or charged. `social_generate_images` answers `refused` and `maxImages`.
+  `create_post_from_template` answers a refusal (REST 422) saying there is not enough time
+  left: fill some frames with workspace pictures (`media`), or ask for standard quality and
+  resolution. Either refusal stays that key's answer, so send the changed request under a
+  new key.
 
 ### `social_generate_images`
 
@@ -471,7 +478,7 @@ Each entry of `images`:
 | `references` | `[{slot \| mediaAssetId, role}]` ≤4 | `role`: `subject` or `style` |
 | `mediaAssetId` | uuid | Use this workspace picture instead of generating one. With `crop`, only part of it. |
 | `crop` | `{x, y, w, h}`, each 0–1 | Only with `mediaAssetId` |
-| `referenceImageIds`, `referenceEntityIds` | uuid[] ≤8 | Older ways to name source pictures. Prefer `references`. |
+| `referenceImageIds`, `referenceEntityIds` | uuid[] ≤8 | Brand reference-image ids and brand subject ids from the app. They are **not** `mediaAssetId`s, and the public API doesn't list them: leave both out unless the user gives you one. To build on a workspace picture, use `references: [{mediaAssetId, role}]`. |
 
 The answer, as JSON:
 

@@ -37,7 +37,7 @@ The reveal screen also shows two ready-made commands: a `curl` to `/api/v1/me/` 
 | Permission | Label in the app | What it allows | Default |
 |---|---|---|---|
 | `read` | Read channels and posts | Every read except analytics: `me`, accounts, boards, TikTok creator info, YouTube categories, posts | Always on |
-| `create_posts` | Create drafts and send for approval | Create, edit, duplicate and delete drafts; submit; withdraw | On |
+| `create_posts` | Create drafts and send for approval | Create, edit, duplicate and delete drafts; submit; withdraw; drafting from a Template (with `upload_media`, once the next platform release is live) | On |
 | `upload_media` | Upload media | All media upload calls; generating pictures (`social_generate_images`) and drafting from a Template, both once the next platform release is live | On |
 | `view_analytics` | Read analytics | Account and post analytics | On |
 | `publish_directly` | Publish and schedule without approval | `schedule`, `publish`, `cancel`; deleting a scheduled or queued post; deliveries skip Review (unless the workspace requires approval for everyone) | **Off** |

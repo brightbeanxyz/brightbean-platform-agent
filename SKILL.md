@@ -170,15 +170,18 @@ The channel's `optionsSchema` has the exact JSON Schema.
     retry or a split set, name pictures already made by their returned `mediaAssetId`.
   - `create_post_from_template` fills a built-in Template from `list_templates`
     (`source: "built_in"` and `referenceKey: null`) slot by slot and saves a draft: 201
-    `{post, routed: "draft", designs, skipped?, problems?, notes?, generated?}`. A refused
+    `{post, routed: "draft", designs, skipped?, problems?, notes?, generated?}`. Each
+    channel's slides are in `designs[].mediaAssetIds`; `post.mediaAssetIds` is empty. A refused
     fill is a 422 with every `problems` entry and the `slots`, and saves nothing. That 422
     stays the key's answer, so send the fix under a new key. A 503 is safe to retry with
     the same key. Leave `optional: true` slots out unless the draft needs them.
   - `quality` (`standard`|`high`) and `resolution` (`standard`|`large`|`max`): leave them
     at standard unless the user asks or the picture needs it. `pictureCeiling` caps the
     call (default `high` · `large`); a picture asked above it is made at it, and the answer
-    says so. A call has 4 minutes: a set that can't fit is refused (`refused`,
-    `maxImages`) before anything is made or charged.
+    says so. A call has 4 minutes: a set that can't fit is refused before anything is made
+    or charged. `social_generate_images` answers `refused` and `maxImages`.
+    `create_post_from_template` answers a 422 saying there isn't enough time: use workspace
+    pictures for some frames, or standard settings. Send the changed request under a new key.
   - A close-up the image model refuses can be a `crop: {x, y, w, h}` (shares 0–1) of the
     picture it was made from, with its `mediaAssetId`.
   - Details: [reference/mcp-tools.md](reference/mcp-tools.md#pictures-and-templates-not-live-yet).
