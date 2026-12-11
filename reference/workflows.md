@@ -180,13 +180,14 @@ same content. Check `droppedChannels`, then edit and deliver it like any draft.
 `create_post_from_template` (REST `POST /api/v1/templates/{id}/posts`) comes with the next
 platform release. Use it only when `tools/list` (or the live OpenAPI spec) shows it.
 
-1. `list_templates {network}`. Pick one with `source: "built_in"` and `referenceKey: null`.
-   One with a `referenceKey` is drafted with `create_post_from_reference`. A workspace's
-   own saved template without one can't be drafted through the API.
+1. `list_templates {network}`. Pick one with `fillable: true`. One with a `referenceKey`
+   is drafted with `create_post_from_reference`; any other in the app.
 2. Write one fill per slot, except slots marked `optional: true`: leave those out unless
    the draft needs them. A text slot takes `text` within `maxChars` and `maxLines`. A
    picture slot takes `media: {mediaAssetId}` from the workspace, or `generate` (charged:
-   tell the user). Fill a music slot only with a `trackId` the user gives you.
+   tell the user). For a slot with `basedOn`, generate it with
+   `references: [{slotId: <basedOn>, role: "subject"}]`, or crop it out of that frame's
+   picture. Fill a music slot only with a `trackId` the user gives you.
 3. `create_post_from_template {templateId, accounts, fills, caption, idempotencyKey}`.
 4. On a 422, read every `problems` entry and the `slots`, fix all of them, and send again
    under a new key (the 422 stays the old key's answer). Nothing was saved.
