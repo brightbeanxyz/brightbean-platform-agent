@@ -434,18 +434,30 @@ then retry with the **same** key. A new key would pay for the pictures again.
 - `pictureCeiling: {quality, resolution}` caps the whole call. Without it the ceiling is
   `high` quality and `large` resolution. A picture asked above the ceiling is made at the
   ceiling, and the answer says so.
+- **A tier one call can't make in its time is lowered, not refused:** resolution first,
+  then quality, and the answer says so.
+  - `social_generate_images` may spend the whole 4 minutes on pictures, since nothing
+    follows them. `high` quality at `large` resolution comes back as `high` quality at
+    `standard` resolution. Each lowered picture's `madeAt` says what it was made at.
+  - `create_post_from_template` gives its frames only part of the 4 minutes, because the
+    design is drawn after them. There `high` · `large` comes back as `standard` quality
+    at `large` resolution, and `notes` says so.
 - `references` (at most 4): pictures this one is made from. `role: "subject"` keeps the
   same person, product or place; describe only what changes. `role: "style"` takes only
-  the look. A reference names a workspace picture by `mediaAssetId`, or another picture of
-  the same call (by `slot` here, by `slotId` in a Template). A picture made from another
+  the look. **Each reference names exactly one picture:** a workspace picture by
+  `mediaAssetId`, or another picture of the same call (by `slot` here, by `slotId` in a
+  Template). An entry with both, or with only a `role`, is refused before anything is
+  made. A picture removed from the library (archived) is refused as a subject, and can't
+  be cropped either. A picture made from another
   one of the call is made after it. If that one fails, the picture that depends on it is
   not made either, and the answer says to call again with both.
 - `crop: {x, y, w, h}` with a `mediaAssetId`: use only that box of the picture, as a new
   picture, with nothing generated. Each value is a share from 0 to 1 of the picture's
   width or height, measured from the top-left. When the image model refuses a close-up
   that was made from another picture, use a crop of that picture instead.
-- **One call has 4 minutes.** A set that can't be made in that time is refused before
-  anything is made or charged. `social_generate_images` answers `refused` and `maxImages`.
+- **One call has 4 minutes.** Settings are lowered to fit it (above). Only a set with too
+  many pictures for the window, even when lowered, is refused before anything is made or
+  charged. `social_generate_images` answers `refused` and `maxImages`.
   `create_post_from_template` answers a refusal (REST 422) saying there is not enough time
   left: fill some frames with workspace pictures (`media`), or ask for standard quality and
   resolution. Either refusal stays that key's answer, so send the changed request under a
@@ -475,7 +487,7 @@ Each entry of `images`:
 | `slot` | int ≥0 | The slide it is for. Other entries name it in `references`. |
 | `quality` | `standard` \| `high` | Standard unless it needs more |
 | `resolution` | `standard` \| `large` \| `max` | Standard unless it needs more |
-| `references` | `[{slot \| mediaAssetId, role}]` ≤4 | `role`: `subject` or `style` |
+| `references` | `[{slot \| mediaAssetId, role}]` ≤4 | Exactly one of `slot` or `mediaAssetId` per entry. `role`: `subject` or `style`. |
 | `mediaAssetId` | uuid | Use this workspace picture instead of generating one. With `crop`, only part of it. |
 | `crop` | `{x, y, w, h}`, each 0–1 | Only with `mediaAssetId` |
 | `referenceImageIds`, `referenceEntityIds` | uuid[] ≤8 | Brand reference-image ids and brand subject ids from the app. They are **not** `mediaAssetId`s, and the public API doesn't list them: leave both out unless the user gives you one. To build on a workspace picture, use `references: [{mediaAssetId, role}]`. |
@@ -504,7 +516,8 @@ The answer, as JSON:
   to a picture that was already made as `{mediaAssetId, role}`, using the `mediaAssetId`
   that call returned for that slot. Keep `{slot, role}` only for a picture that is in the
   new call too.
-- `madeAt` appears when a picture was asked above the ceiling and made at it.
+- `madeAt` appears when a picture was made below what it asked for: at the ceiling, or
+  lower because the call's time couldn't fit the tier.
 - A failure's `error` may suggest a crop: when the model refused a close-up made from
   another picture, use that picture's `mediaAssetId` with a `crop` of the part you need.
 - **A set too large for the 4 minutes** answers `{images: [], refused, maxImages, note}`.
@@ -517,10 +530,11 @@ The answer, as JSON:
 
 ### `create_post_from_template`
 
-Drafts a post from a **built-in** Template: one from `list_templates` with
-`source: "built_in"` **and** `referenceKey: null`. Any other template is refused: draft
-one with a `referenceKey` through `create_post_from_reference`. A workspace's own saved
-template without one can't be drafted through the API.
+Drafts a post from a Template that `list_templates` marks **`fillable: true`** (a
+built-in filled slot by slot). Any other template answers a refusal (REST 422): draft one
+with a `referenceKey` through `create_post_from_reference`; any other is drafted in the
+app. A media slot's `basedOn` names the frame its picture is usually made from: a hint
+for `references: [{slotId: <basedOn>, role: "subject"}]`, never applied by itself.
 
 | Argument | Type | Req? | Notes |
 |---|---|---|---|
