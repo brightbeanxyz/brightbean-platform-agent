@@ -618,6 +618,13 @@ Each template has `id`, `name`, `source` (`saved`, `recreated` or `built_in`), `
   - A media slot: `accepts` (`picture`, `footage` or `both`; absent means `both`),
     `lengthS` (footage is trimmed to this), `holds` (`frame` or `clip`), and
     `optional: true` when the design stands without it.
+- Not live yet, with the next platform release:
+  - `fillable` (boolean): `true` for a built-in that
+    [`POST /templates/{id}/posts`](#drafting-from-a-template-not-live-yet) fills slot by
+    slot. Others are drafted through their Reference or in the app.
+  - A media slot's `basedOn` (a slot id): the frame whose picture this one is usually made
+    from, as its subject (a close-up of the cover's subject). A hint, never applied by
+    itself.
 
 It lists no media and none of the words a template holds now. Use it to see what a
 Reference's template takes (words, pictures, footage) before drafting from it.
@@ -629,13 +636,12 @@ which is not deployed yet.** Until it is, the route is missing from `/api/v1/ope
 and from [`../docs/openapi.json`](../docs/openapi.json). Check the live spec before you
 call it. Over MCP it is `create_post_from_template`.
 
-Needs `create_posts` **and** `upload_media`. It drafts a post from a **built-in** Template,
+Needs `create_posts` **and** `upload_media`. It drafts a post from a built-in Template,
 filled slot by slot, and saves it as a draft. It never publishes or schedules.
 
-- `{id}`: a Template's `id` from `GET /api/v1/templates` with `source: "built_in"`
-  **and** `referenceKey: null`. Any other template is refused with a 422. Draft one with a
-  `referenceKey` from its Reference (`POST /api/v1/references/{id}/posts`). A workspace's
-  own saved template without one can't be drafted through the API.
+- `{id}`: the `id` of a template `GET /api/v1/templates` marks **`fillable: true`**. Any
+  other template answers a 422. Draft one with a `referenceKey` from its Reference
+  (`POST /api/v1/references/{id}/posts`); any other is drafted in the app.
 - Each channel gets the Template drawn for its network, and posts its own designed
   slides. **They appear only in `designs[].mediaAssetIds`.** The post's own
   `mediaAssetIds` is `[]`, and the Post shows no per-channel media, so read the pictures
@@ -645,7 +651,11 @@ filled slot by slot, and saves it as a draft. It never publishes or schedules.
   `idempotencyKey`). A retry with the same key returns the first answer and never pays
   twice. That includes a refused fill's 422, so send the fixed body under a new key.
   A 503 is not kept: retrying it with the same key runs the request again.
-- One call has 4 minutes to make its pictures.
+- One call has 4 minutes, and its frames get only part of it, because the design is
+  drawn after them. A tier the frames can't make in that time is lowered (resolution
+  first, then quality), and `notes` says so: `high` · `large` comes back as `standard`
+  quality at `large` resolution. Only a set with too many `generate` frames for the
+  window is refused.
 
 Body (strict):
 
@@ -655,7 +665,7 @@ Body (strict):
 | `fills` | Fill[] 1–100 | yes | One per slot of the Template, as `GET /templates` lists them |
 | `caption` | string ≤5000 | yes | The post text |
 | `title` | string ≤300 | no | |
-| `pictureCeiling` | `{quality, resolution}` | no | Caps every picture of the call. Default `high` · `large`. A picture asked above it is made at it, and `notes` says so. |
+| `pictureCeiling` | `{quality, resolution}` | no | Caps every picture of the call. Default `high` · `large`. A picture asked above it is made at it, and `notes` says so. A tier the call's time can't fit is lowered further (above). |
 | `idempotencyKey` | string 1–128 | no | Or the `Idempotency-Key` header. **Always send one.** |
 
 Fill every slot except those marked `optional: true`. Leave an optional picture slot out
@@ -669,9 +679,12 @@ charged. A **Fill** names its slot in `slotId` and fills it with one of these:
 | `generate` (string 1–600) | a picture slot | What the picture shows. Only when no workspace picture fits. Takes the optional `quality` (`standard` \| `high`), `resolution` (`standard` \| `large` \| `max`) and `references` below. |
 | `music: {trackId}` | a music slot | A song's id. Music slots aren't in `GET /templates`: they show only in a 422's `slots` (`takes: "music"`), and the public API lists no songs. Fill one only with a `trackId` the user gives you; otherwise leave it out. |
 
-`references` (at most 4, with `generate` only) are the pictures it is made from:
-`{mediaAssetId, role}` for a workspace picture, or `{slotId, role}` for another frame of
-this Template, which is made first. `role: "subject"` makes the same person or product;
+`references` (at most 4, with `generate` only) are the pictures it is made from. Each
+names **exactly one** picture: `{mediaAssetId, role}` for a workspace picture, or
+`{slotId, role}` for another frame of this Template, which is made first. An entry with
+both, or with only a `role`, is a 422 before anything is made. An archived workspace
+picture is refused as a subject. A slot's `basedOn` in `GET /templates` suggests the
+`slotId` to use. `role: "subject"` makes the same person or product;
 `role: "style"` takes only the look. Leave `quality` and `resolution` at standard unless
 the user asks for more or the picture needs it: each step costs more.
 
@@ -711,10 +724,9 @@ Refusals:
 
 | Status | When | What to do |
 |---|---|---|
-| 422 `invalid_request` | The design refused a fill. The body adds `problems` (every problem, not just the first) and `slots`: what each slot takes (`takes`, `maxChars`, `hint`, …). A slot with `madeFrom` is usually made from that slot's picture: `generate` it with `references: [{slotId: <madeFrom>, role: "subject"}]`, or `crop` it out of that picture. | Nothing was saved. Fix every problem, then send again with a **new** key. |
-| 422 `invalid_request` | The Template has a `referenceKey` | Draft from its Reference: `POST /api/v1/references/{id}/posts` with that `referenceKey` |
-| 422 `invalid_request` | The Template isn't a built-in and has no `referenceKey` (a workspace's own saved template) | It can't be drafted through the API. Pick a built-in, or let the user draft it in BrightBean. |
-| 422 `invalid_request` | There isn't enough time in the call to make every `generate` picture | Nothing was made or charged. Fill some frames with `media`, or ask for standard `quality` and `resolution`, then send again under a new key. |
+| 422 `invalid_request` | The design refused a fill. The body adds `problems` (every problem, not just the first) and `slots`: what each slot takes (`takes`, `maxChars`, `hint`, …). A slot with `madeFrom` (the same hint as `basedOn` in `GET /templates`) is usually made from that slot's picture: `generate` it with `references: [{slotId: <madeFrom>, role: "subject"}]`, or `crop` it out of that picture. | Nothing was saved. Fix every problem, then send again with a **new** key. |
+| 422 `invalid_request` | The template isn't `fillable` | One with a `referenceKey`: draft from its Reference (`POST /api/v1/references/{id}/posts`). Any other: pick a `fillable` template, or let the user draft it in BrightBean. |
+| 422 `invalid_request` | Too many `generate` frames for the call's time, even at lowered settings | Nothing was made or charged. Fill some frames with `media`, or ask for standard `quality` and `resolution`, then send again under a new key. |
 | 403 `forbidden` | A channel this key may not use, or Studio templates are off for the workspace | Use only channels from `/accounts/`; the user turns on Studio templates |
 | 503 `unavailable` | A temporary failure, no fault of the fills | Retry with the **same** key |
 
